@@ -1,0 +1,12 @@
+#!/bin/bash
+. $(dirname $(readlink -f $0))/../lib
+
+make_sandbox
+use_fake_docker
+
+REPO=registry.example.com/group/ ${SANDBOX}/ecorp ci_ensure_diorama
+
+if [ -s ${FAKE_CURL_LOG} ]
+then
+	fail "called Docker Hub without a login: $(cat ${FAKE_CURL_LOG})"
+fi

@@ -1,0 +1,14 @@
+#!/bin/bash
+. $(dirname $(readlink -f $0))/../lib
+
+# a checkout (the pipeline's) gets the mode git keeps, whatever the working copy shows:
+# core.fileMode false hides a lost executable bit from git status
+git rev-parse --git-dir > /dev/null 2>&1 || { echo "not a git checkout"; exit 77; }
+bad=$(git ls-files -s | while read -r mode hash stage path
+do
+	if [ -f "$path" ] && head -c 2 "$path" | grep -q '^#!' && [ "$mode" != 100755 ]
+	then
+		echo "$path"
+	fi
+done)
+[ -z "$bad" ] || fail "scripts not executable in git (git update-index --chmod=+x <file>): $bad"

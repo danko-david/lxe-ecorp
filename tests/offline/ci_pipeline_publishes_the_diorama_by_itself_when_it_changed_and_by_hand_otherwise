@@ -1,0 +1,20 @@
+#!/bin/bash
+. $(dirname $(readlink -f $0))/../lib
+
+# a job: from its name to the next blank line
+job()
+{
+	./ecorp ci_pipeline_yaml | sed -n "/^$1:\$/,/^\$/p"
+}
+publish=$(job publish:ecorp-diorama)
+for path in "'ecorp'" "'units/**/*'" "'README.md'"
+do
+	grep -qF -- "- $path" <<< "$publish" || fail "publish:ecorp-diorama does not run when $path changed"
+done
+grep -qF "when: manual" <<< "$publish" || fail "publish:ecorp-diorama cannot be started by hand"
+grep -qF -- "- ./ecorp ci_ensure_diorama" <<< "$publish" || fail "publish:ecorp-diorama does not call ci_ensure_diorama"
+weekly=$(job weekly:ecorp-diorama)
+grep -qF 'if: $CI_PIPELINE_SOURCE == "schedule" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH' <<< "$weekly" || fail "weekly:ecorp-diorama is not the schedule's"
+grep -qF -- "- ./ecorp ci_weekly_diorama" <<< "$weekly" || fail "weekly:ecorp-diorama does not call ci_weekly_diorama"
+install=$(job install-test)
+grep -qF 'if: $PIPE_AUTOTEST' <<< "$install" || fail "install-test does not run by itself with PIPE_AUTOTEST"

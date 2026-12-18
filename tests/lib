@@ -36,19 +36,32 @@ make_sandbox()
 	git init -q ${SANDBOX}
 }
 
-# Put tests/fake/docker in front of the real one. What it was called with is
-# in FAKE_DOCKER_LOG, one call per line; FAKE_DOCKER_FAIL is a pattern of calls
-# that fail.
+# Put tests/fake/docker and tests/fake/curl in front of the real ones. What
+# they were called with is in FAKE_DOCKER_LOG and FAKE_CURL_LOG, one call per
+# line; FAKE_DOCKER_FAIL and FAKE_CURL_FAIL are patterns of calls that fail.
 use_fake_docker()
 {
 	export FAKE_DOCKER_LOG=${SANDBOX_TMP}/docker.log
+	export FAKE_CURL_LOG=${SANDBOX_TMP}/curl.log
 	export PATH=${ROOT}/tests/fake:$PATH
-	touch ${FAKE_DOCKER_LOG}
+	touch ${FAKE_DOCKER_LOG} ${FAKE_CURL_LOG}
+	unset DOCKERHUB_USERNAME DOCKERHUB_PASSWORD
 }
 
 docker_was_called()
 {
 	grep -qP -- "$1" ${FAKE_DOCKER_LOG}
+}
+
+curl_was_called()
+{
+	grep -qP -- "$1" ${FAKE_CURL_LOG}
+}
+
+# The JSON body sent to the URL ending in $1 (users/login, repositories/lxeu/ecorp-diorama/)
+curl_body()
+{
+	cat ${FAKE_CURL_LOG}.$(echo "$1" | tr '/' '_').json
 }
 
 # For the tests in tests/install

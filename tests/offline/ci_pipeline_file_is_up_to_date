@@ -1,0 +1,5 @@
+#!/bin/bash
+. $(dirname $(readlink -f $0))/../lib
+
+# the committed .gitlab-ci.yml is what ci_pipeline writes
+./ecorp ci_pipeline_yaml | diff -u .gitlab-ci.yml - || fail ".gitlab-ci.yml is out of date: run ./ecorp ci_pipeline and commit it"

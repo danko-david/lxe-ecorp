@@ -1,0 +1,14 @@
+#!/bin/bash
+. $(dirname $(readlink -f $0))/../lib
+
+make_sandbox
+use_fake_docker
+
+DOCKERHUB_USERNAME=lxeu DOCKERHUB_PASSWORD=secret ${SANDBOX}/ecorp dockerhub_readme
+
+curl_was_called "Authorization: JWT faketoken" || fail "the token of the login was not used"
+body=$(curl_body repositories/lxeu/ecorp-diorama/)
+description=$(grep -m 1 -oP "(?<=^ECORP_DIORAMA_DESCRIPTION=.).*(?=.$)" ecorp)
+[ "$(jq -r .description <<< "$body")" = "$description" ] || fail "wrong short description: $body"
+readme=$(jq -r .full_description <<< "$body")
+grep -qF "[doc/diorama.md](https://github.com/danko-david/lxe-ecorp/blob/master/doc/diorama.md)" <<< "$readme" || fail "the relative link to doc/diorama.md was not made absolute"

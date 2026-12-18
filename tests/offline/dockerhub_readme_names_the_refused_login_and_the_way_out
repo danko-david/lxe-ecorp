@@ -1,0 +1,12 @@
+#!/bin/bash
+. $(dirname $(readlink -f $0))/../lib
+
+make_sandbox
+use_fake_docker
+
+export FAKE_CURL_FAIL="users/login"
+if out=$(DOCKERHUB_USERNAME=lxeu DOCKERHUB_PASSWORD=wrong ${SANDBOX}/ecorp dockerhub_readme 2>&1)
+then
+	fail "succeeded although the login was refused"
+fi
+grep -q "Docker Hub refused the login of lxeu .*Check DOCKERHUB_USERNAME and DOCKERHUB_PASSWORD" <<< "$out" || fail "the message does not name the login and the way out: $out"

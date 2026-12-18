@@ -6,6 +6,13 @@
 
 ECORP_VERSION=1.2.1
 
+# Docker Hub page of the diorama image: one line of at most 100 characters,
+# and this README.md with its relative links pointing to DOCKERHUB_LINK_BASE
+ECORP_DIORAMA_DESCRIPTION='ecorp installed in one image: GitLab, runner, Samba AD domain and DNS, ready to start'
+DOCKERHUB_NAMESPACE=${DOCKERHUB_NAMESPACE:-lxeu}
+DOCKERHUB_API=${DOCKERHUB_API:-https://hub.docker.com/v2}
+DOCKERHUB_LINK_BASE=${DOCKERHUB_LINK_BASE:-https://github.com/danko-david/lxe-ecorp/blob/master}
+
 trapERR()
 {
 	ex=$?
@@ -70,6 +77,16 @@ up()
 	prepare
 	dc up -d --build
 	follow_provision
+}
+
+down()
+{
+        _rh_try_ret_help 'Stops the infrastructure'
+        set -e
+
+        cd ${ROOT}
+
+        dc down
 }
 
 follow_provision()
@@ -173,6 +190,75 @@ diorama_registry()
 	then
 		echo "$DOCKER_REGISTRY_PASSWORD" | docker login $DOCKER_REGISTRY -u "$DOCKER_REGISTRY_USERNAME" --password-stdin
 	fi
+
+	# Docker Hub login, also used to update the description there
+	if [ ! -z "$DOCKERHUB_USERNAME" ]
+	then
+		if [ -z "$REPO" ]
+		then
+			REPO=${DOCKERHUB_NAMESPACE}/
+		fi
+		if ! echo "$DOCKERHUB_PASSWORD" | docker login -u "$DOCKERHUB_USERNAME" --password-stdin
+		then
+			echo "docker login to Docker Hub as $DOCKERHUB_USERNAME failed: check DOCKERHUB_USERNAME and DOCKERHUB_PASSWORD" >&2
+			exit 1
+		fi
+	fi
+}
+
+# $1: repository on Docker Hub (namespace/name), $2: short description,
+# $3: README file, $4: URL that relative links of the README are made absolute with
+dockerhub_describe()
+{
+	if [ -z "$DOCKERHUB_USERNAME" ] || [ -z "$DOCKERHUB_PASSWORD" ]
+	then
+		echo "No Docker Hub login to update the description of $1: set DOCKERHUB_USERNAME and DOCKERHUB_PASSWORD (a personal access token with read, write and delete scope)" >&2
+		return 1
+	fi
+
+	if [ ${#2} -gt 100 ]
+	then
+		echo "The short description of $1 has ${#2} characters, Docker Hub takes at most 100: shorten it" >&2
+		return 1
+	fi
+
+	if ! command -v jq > /dev/null || ! command -v curl > /dev/null
+	then
+		echo "jq and curl are needed to update the description of $1 on Docker Hub: install them (apt install jq curl)" >&2
+		return 1
+	fi
+
+	if ! answer=$(jq -n --arg u "$DOCKERHUB_USERNAME" --arg p "$DOCKERHUB_PASSWORD" '{username: $u, password: $p}' \
+		| curl -sS --fail-with-body -H 'Content-Type: application/json' -d @- ${DOCKERHUB_API}/users/login)
+	then
+		echo "Docker Hub refused the login of $DOCKERHUB_USERNAME (${DOCKERHUB_API}/users/login): $answer. Check DOCKERHUB_USERNAME and DOCKERHUB_PASSWORD" >&2
+		return 1
+	fi
+	token=$(jq -r .token <<< "$answer")
+
+	if ! answer=$(jq -n --arg d "$2" --arg base "$4/" --rawfile r "$3" \
+			'{description: $d, full_description: ($r | gsub("\\]\\((?!https?:|mailto:|#)"; "](" + $base))}' \
+		| curl -sS --fail-with-body -X PATCH -H @<(echo "Authorization: JWT $token") -H 'Content-Type: application/json' -d @- ${DOCKERHUB_API}/repositories/$1/)
+	then
+		echo "Docker Hub did not take the description of $1 (${DOCKERHUB_API}/repositories/$1/): $answer. The token needs read, write and delete scope, and the repository must exist" >&2
+		return 1
+	fi
+	echo "Docker Hub description of $1 updated from $3"
+}
+
+dockerhub_readme()
+{
+	_rh_try_ret_help 'Sends ECORP_DIORAMA_DESCRIPTION and README.md to the Docker Hub page of the ecorp-diorama image. Needs DOCKERHUB_USERNAME and DOCKERHUB_PASSWORD.'
+	dockerhub_describe ${DOCKERHUB_NAMESPACE}/ecorp-diorama "$ECORP_DIORAMA_DESCRIPTION" ${ROOT}/README.md ${DOCKERHUB_LINK_BASE} || exit 1
+}
+
+# The Docker Hub page follows every publishing pipeline when there is a login
+diorama_describe()
+{
+	if [ ! -z "$DOCKERHUB_USERNAME" ]
+	then
+		dockerhub_readme
+	fi
 }
 
 diorama_publish()
@@ -203,11 +289,13 @@ ci_ensure_diorama()
 	if [ -z "$FORCE_BUILD_IMAGE" ] && docker pull ${REPO}ecorp-diorama:${ECORP_VERSION}
 	then
 		echo "Version already present ${REPO}ecorp-diorama:${ECORP_VERSION}"
+		diorama_describe
 		exit 0
 	fi
 
 	build_diorama_image
 	diorama_publish ${ECORP_VERSION}
+	diorama_describe
 }
 
 ci_weekly_diorama()
@@ -218,6 +306,7 @@ ci_weekly_diorama()
 	IMAGE_BUILD_OPTS="--pull --no-cache"
 	build_diorama_image
 	diorama_publish ${ECORP_VERSION}-$(date +%gw%V)
+	diorama_describe
 }
 
 wait_docker_ready()
@@ -297,6 +386,97 @@ build_diorama_image()
 	docker stop ecorp_diorama_builder_container
 	docker commit ecorp_diorama_builder_container ecorp-diorama:$ECORP_VERSION
 	docker image tag ecorp-diorama:$ECORP_VERSION ecorp-diorama:latest
+}
+
+ci_pipeline()
+{
+	_rh_try_ret_help 'Write .gitlab-ci.yml (run_tests checks that it is up to date): the offline tests, publish and weekly jobs of the diorama image, the install test'
+	ci_pipeline_yaml > ${ROOT}/.gitlab-ci.yml
+}
+
+# .gitlab-ci.yml on stdout
+ci_pipeline_yaml()
+{
+	local path paths=''
+	# what goes into the diorama image or onto its Docker Hub page
+	for path in ecorp docker-compose.yml .env.default .dockerignore README.md CHANGELOG.md 'units/**/*' 'settings/**/*' 'steps/**/*' 'doc/**/*' 'dev/**/*'
+	do
+		paths="$paths        - '$path'"$'\n'
+	done
+	cat << EOF
+# Generated by ./ecorp ci_pipeline: do not edit, rerun it.
+#
+# test runs the offline tests on every push. On master the diorama image is published by itself
+# after them when what goes into it changed, by hand otherwise; publishing builds only a version
+# not published yet (ECORP_VERSION) and updates its Docker Hub page. weekly:ecorp-diorama runs in a
+# pipeline schedule on master (CI/CD > Schedules, Monday early morning): the version rebuilt on the
+# newest base images as <version>-<year>w<week> and latest. install-test installs the whole stack
+# in a container: by hand, or by itself with PIPE_AUTOTEST.
+stages:
+  - test
+  - publish
+  - install
+
+default:
+  image: docker:dind
+  before_script:
+    - apk add --no-cache bash grep curl jq
+    # CATCH_CONTROL: the job waits forever before its work, to enter its container
+    - if [ ! -z "\$CATCH_CONTROL" ]; then tail -f /dev/null; fi
+
+# pipelines of pushed branches and of schedules, no second one for a tag or a merge request
+workflow:
+  rules:
+    - if: \$CI_COMMIT_BRANCH
+
+test:
+  stage: test
+  needs: []
+  rules:
+    - if: \$CI_PIPELINE_SOURCE == "schedule"
+      when: never
+    - when: on_success
+  script:
+    - ./ecorp run_tests
+
+publish:ecorp-diorama:
+  stage: publish
+  needs:
+    - test
+  resource_group: ecorp-diorama
+  rules:
+    - if: \$CI_PIPELINE_SOURCE == "schedule"
+      when: never
+    - if: \$CI_COMMIT_BRANCH == \$CI_DEFAULT_BRANCH
+      changes:
+${paths}    - if: \$CI_COMMIT_BRANCH == \$CI_DEFAULT_BRANCH
+      when: manual
+      allow_failure: true
+  script:
+    - ./ecorp ci_ensure_diorama
+
+weekly:ecorp-diorama:
+  stage: publish
+  needs: []
+  resource_group: ecorp-diorama
+  rules:
+    - if: \$CI_PIPELINE_SOURCE == "schedule" && \$CI_COMMIT_BRANCH == \$CI_DEFAULT_BRANCH
+  script:
+    - ./ecorp ci_weekly_diorama
+
+install-test:
+  stage: install
+  needs:
+    - test
+  rules:
+    - if: \$CI_PIPELINE_SOURCE == "schedule"
+      when: never
+    - if: \$PIPE_AUTOTEST
+    - when: manual
+      allow_failure: true
+  script:
+    - ./ecorp ci_test_infra
+EOF
 }
 
 run_test_dir()

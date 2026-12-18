@@ -1,0 +1,12 @@
+#!/bin/bash
+. $(dirname $(readlink -f $0))/../lib
+
+make_sandbox
+use_fake_docker
+
+version=$(grep -m 1 -oP "(?<=^ECORP_VERSION=).*" ecorp)
+export FAKE_DOCKER_FAIL="^pull "
+DOCKERHUB_USERNAME=lxeu DOCKERHUB_PASSWORD=secret ${SANDBOX}/ecorp ci_ensure_diorama
+
+docker_was_called "^login -u lxeu --password-stdin$" || fail "did not log in to Docker Hub"
+docker_was_called "^push lxeu/ecorp-diorama:$version$" || fail "the version was not pushed under the Docker Hub namespace"

@@ -14,7 +14,7 @@ ordinal: 6000
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-The weekly-diorama job only runs in scheduled pipelines on master. The schedule has to be created by hand in GitLab (CI/CD > Schedules). Recommended: Monday early morning, after GitLab's Wednesday patch and Thursday releases and Debian's Saturday point releases had a few days to settle.
+The weekly:ecorp-diorama job only runs in scheduled pipelines on master. The schedule has to be created by hand in GitLab (CI/CD > Schedules). Recommended: Monday early morning, after GitLab's Wednesday patch and Thursday releases and Debian's Saturday point releases had a few days to settle.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Acceptance Criteria
