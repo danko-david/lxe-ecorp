@@ -1,0 +1,14 @@
+#!/bin/bash
+. $(dirname $(readlink -f $0))/../lib
+
+# a pipeline job has the CI variables of the publishing jobs too (Docker Hub login, REPO, ...):
+# the tests of what the CI commands do must pass with all of them set
+export REPO=registry.example.com/group/ DOCKER_REGISTRY=registry.example.com \
+	DOCKER_REGISTRY_USERNAME=someone DOCKER_REGISTRY_PASSWORD=secret \
+	DOCKERHUB_USERNAME=someone DOCKERHUB_PASSWORD=secret DOCKERHUB_NAMESPACE=other \
+	DOCKERHUB_API=https://hub.example.com/v2 DOCKERHUB_LINK_BASE=https://example.com \
+	FORCE_BUILD_IMAGE=1 NOT_LATEST=1 IMAGE_BUILD_OPTS=--no-cache PIPE_AUTOTEST=1
+for part in diorama dockerhub_readme ci_test_infra
+do
+	out=$(./ecorp run_tests $part 2>&1) || fail "with the CI variables set: $(grep -A3 '^FAIL' <<< "$out")"
+done

@@ -420,7 +420,7 @@ stages:
 default:
   image: docker:dind
   before_script:
-    - apk add --no-cache bash grep curl jq
+    - apk add --no-cache bash grep curl jq python3 py3-yaml
     # CATCH_CONTROL: the job waits forever before its work, to enter its container
     - if [ ! -z "\$CATCH_CONTROL" ]; then tail -f /dev/null; fi
 
